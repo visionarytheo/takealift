@@ -7,7 +7,7 @@ import AddressAutocomplete, { type PlaceResult } from './AddressAutocomplete';
 import { Car, Navigation, CheckCircle2, Users, Phone, MessageCircle } from 'lucide-react';
 import { DriverNavLinks } from './NavLinks';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -38,6 +38,42 @@ function toWhatsAppNumber(phone: string) {
   return digits;
 }
 
+function getDestinationTown(address: string): string {
+  const lower = address.toLowerCase();
+  if (
+    lower.includes('joburg') ||
+    lower.includes("jo'burg") ||
+    lower.includes('johannesburg') ||
+    lower.includes('soweto') ||
+    lower.includes('sandton') ||
+    lower.includes('midrand') ||
+    lower.includes('randburg') ||
+    lower.includes('roodepoort')
+  ) {
+    return 'Johannesburg';
+  }
+  if (lower.includes('pretoria') || lower.includes('tshwane') || lower.includes('centurion')) {
+    return 'Pretoria';
+  }
+  if (
+    lower.includes('vereeniging') ||
+    lower.includes('emfuleni') ||
+    lower.includes('vanderbijlpark') ||
+    lower.includes('sasolburg')
+  ) {
+    return 'Vereeniging';
+  }
+  if (lower.includes('bethlehem') || lower.includes('dihlabeng')) {
+    return 'Bethlehem';
+  }
+
+  const parts = address
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length >= 2 ? parts[parts.length - 2] : parts[0] || 'Other';
+}
+
 export default function RideDashboard({
   initialRides,
   role,
@@ -55,6 +91,7 @@ export default function RideDashboard({
   const [fare, setFare] = useState('');
   const [routeLabel, setRouteLabel] = useState<string | null>(null);
   const [calculatingFare, setCalculatingFare] = useState(false);
+  const [selectedDestination, setSelectedDestination] = useState<string>('All');
 
   const [optimisticRides, setOptimisticRides] = useOptimistic(
     rides,
@@ -112,9 +149,134 @@ export default function RideDashboard({
   };
 
   const activeRiderTrip = optimisticRides[0];
-  const bookedSeats = optimisticRides
-    .filter((r) => r.status === 'accepted' || r.status === 'in_progress')
-    .reduce((sum, r) => sum + (r.seats || 1), 0);
+
+  const activeDriverRides = optimisticRides.filter(
+    (r) => r.status === 'accepted' || r.status === 'in_progress'
+  );
+  const requestedRides = optimisticRides.filter((r) => r.status === 'requested');
+
+  const bookedSeats = activeDriverRides.reduce((sum, r) => sum + (r.seats || 1), 0);
+
+  const activeManifestTown =
+    activeDriverRides.length > 0 ? getDestinationTown(activeDriverRides[0].dropoff_address) : null;
+
+  const groupedRequests = requestedRides.reduce<Record<string, Ride[]>>((acc, ride) => {
+    const town = getDestinationTown(ride.dropoff_address);
+    if (!acc[town]) acc[town] = [];
+    acc[town].push(ride);
+    return acc;
+  }, {});
+
+  const destinationTabs = ['All', ...Object.keys(groupedRequests)];
+  const activeFilter =
+    selectedDestination !== 'All' && !groupedRequests[selectedDestination]
+      ? 'All'
+      : selectedDestination;
+
+  const visibleGroups =
+    activeFilter === 'All'
+      ? Object.entries(groupedRequests)
+      : groupedRequests[activeFilter]
+        ? [[activeFilter, groupedRequests[activeFilter]] as [string, Ride[]]]
+        : [];
+
+  const renderRideCard = (ride: Ride, mismatchWarning?: string | null) => (
+    <Card key={ride.id} className="rounded-2xl">
+      <CardContent className="p-4 space-y-3">
+        <div className="flex justify-between items-start gap-2">
+          <div>
+            <p className="text-xs uppercase opacity-60">
+              {ride.status.replace('_', ' ')} • {ride.seats || 1}{' '}
+              {(ride.seats || 1) === 1 ? 'Seat' : 'Seats'}
+            </p>
+            <p className="font-medium text-sm mt-1">{ride.pickup_address}</p>
+            <p className="text-sm opacity-80">→ {ride.dropoff_address}</p>
+            {mismatchWarning && (
+              <p className="text-xs opacity-70 mt-1">Note: {mismatchWarning}</p>
+            )}
+          </div>
+          <span className="font-bold text-base shrink-0">R {ride.fare}</span>
+        </div>
+
+        {ride.rider_phone && ride.status !== 'requested' && (
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl border text-xs">
+            <span className="font-medium">{ride.rider_phone}</span>
+            <div className="flex gap-2">
+              <a
+                href={`tel:${ride.rider_phone}`}
+                className={buttonVariants({ size: 'sm', className: 'h-7 px-2.5 text-xs rounded-lg' })}
+              >
+                <Phone className="w-3 h-3 mr-1" /> Call
+              </a>
+              <a
+                href={`https://wa.me/${toWhatsAppNumber(ride.rider_phone)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({
+                  size: 'sm',
+                  variant: 'secondary',
+                  className: 'h-7 px-2.5 text-xs rounded-lg',
+                })}
+              >
+                <MessageCircle className="w-3 h-3 mr-1" /> WhatsApp
+              </a>
+            </div>
+          </div>
+        )}
+
+        {ride.status === 'accepted' && (
+          <DriverNavLinks
+            lat={ride.pickup_lat}
+            lng={ride.pickup_lng}
+            address={ride.pickup_address}
+            label="Navigate to Pickup"
+          />
+        )}
+
+        {ride.status === 'in_progress' && (
+          <DriverNavLinks
+            lat={ride.dropoff_lat}
+            lng={ride.dropoff_lng}
+            address={ride.dropoff_address}
+            label="Navigate to Dropoff"
+          />
+        )}
+
+        <div className="flex gap-2 pt-1">
+          {ride.status === 'requested' && (
+            <Button
+              onClick={() => handleStatusChange(ride.id, 'accepted')}
+              disabled={bookedSeats + (ride.seats || 1) > 4}
+              className="flex-1 rounded-xl"
+            >
+              {bookedSeats + (ride.seats || 1) > 4
+                ? 'Not Enough Seats'
+                : `Accept (${ride.seats || 1} ${(ride.seats || 1) === 1 ? 'Seat' : 'Seats'})`}
+            </Button>
+          )}
+
+          {ride.status === 'accepted' && (
+            <Button
+              variant="secondary"
+              onClick={() => handleStatusChange(ride.id, 'in_progress')}
+              className="flex-1 rounded-xl"
+            >
+              Start Trip
+            </Button>
+          )}
+
+          {ride.status === 'in_progress' && (
+            <Button
+              onClick={() => handleStatusChange(ride.id, 'completed')}
+              className="flex-1 rounded-xl flex items-center justify-center gap-1"
+            >
+              <CheckCircle2 className="w-4 h-4" /> Complete & Collect R{ride.fare}
+            </Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
 
   return (
     <div className="max-w-md mx-auto p-4 space-y-6">
@@ -278,7 +440,7 @@ export default function RideDashboard({
 
       {/* DRIVER VIEW */}
       {role === 'driver' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold flex items-center gap-2">
               <Car className="w-5 h-5" /> Available & Active Trips
@@ -296,100 +458,63 @@ export default function RideDashboard({
             </Card>
           )}
 
-          {optimisticRides.map((ride) => (
-            <Card key={ride.id} className="rounded-2xl">
-              <CardContent className="p-4 space-y-3">
-                <div className="flex justify-between items-start gap-2">
-                  <div>
-                    <p className="text-xs uppercase opacity-60">
-                      {ride.status.replace('_', ' ')} • {ride.seats || 1}{' '}
-                      {(ride.seats || 1) === 1 ? 'Seat' : 'Seats'}
-                    </p>
-                    <p className="font-medium text-sm mt-1">{ride.pickup_address}</p>
-                    <p className="text-sm opacity-80">→ {ride.dropoff_address}</p>
-                  </div>
-                  <span className="font-bold text-base shrink-0">R {ride.fare}</span>
+          {/* Active Manifest Pinned at Top */}
+          {activeDriverRides.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider opacity-70">
+                Active Manifest{activeManifestTown ? ` • Heading to ${activeManifestTown}` : ''}
+              </p>
+              {activeDriverRides.map((ride) => renderRideCard(ride))}
+            </div>
+          )}
+
+          {/* Destination Filter Pills */}
+          {requestedRides.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {destinationTabs.map((town) => {
+                const count =
+                  town === 'All' ? requestedRides.length : groupedRequests[town]?.length || 0;
+                return (
+                  <Button
+                    key={town}
+                    type="button"
+                    size="sm"
+                    variant={activeFilter === town ? 'default' : 'outline'}
+                    onClick={() => setSelectedDestination(town)}
+                    className="rounded-full text-xs shrink-0"
+                  >
+                    {town} ({count})
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Grouped Incoming Requests by Destination */}
+          {visibleGroups.map(([town, townRides]) => {
+            const totalTownSeats = townRides.reduce((sum, r) => sum + (r.seats || 1), 0);
+            const isDifferentFromActive =
+              activeManifestTown && activeManifestTown.toLowerCase() !== town.toLowerCase();
+
+            return (
+              <div key={town} className="space-y-2.5">
+                <div className="flex items-center justify-between border-b pb-1.5">
+                  <h3 className="text-sm font-semibold">→ {town}</h3>
+                  <span className="text-xs opacity-70">
+                    {totalTownSeats} {totalTownSeats === 1 ? 'seat' : 'seats'} requested
+                  </span>
                 </div>
-
-                {ride.rider_phone && ride.status !== 'requested' && (
-                  <div className="flex items-center justify-between px-3 py-2 rounded-xl border text-xs">
-                    <span className="font-medium">{ride.rider_phone}</span>
-                    <div className="flex gap-2">
-                      <Button  size="sm" className="h-7 px-2.5 text-xs rounded-lg">
-                        <a href={`tel:${ride.rider_phone}`}>
-                          <Phone className="w-3 h-3 mr-1" /> Call
-                        </a>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="h-7 px-2.5 text-xs rounded-lg"
-                      >
-                        <a
-                          href={`https://wa.me/${toWhatsAppNumber(ride.rider_phone)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <MessageCircle className="w-3 h-3 mr-1" /> WhatsApp
-                        </a>
-                      </Button>
-                    </div>
-                  </div>
+                {townRides.map((ride) =>
+                  renderRideCard(
+                    ride,
+                    isDifferentFromActive
+                      ? `Different destination from your active ${activeManifestTown} trip`
+                      : null
+                  )
                 )}
-
-                {ride.status === 'accepted' && (
-                  <DriverNavLinks
-                    lat={ride.pickup_lat}
-                    lng={ride.pickup_lng}
-                    address={ride.pickup_address}
-                    label="Navigate to Pickup"
-                  />
-                )}
-
-                {ride.status === 'in_progress' && (
-                  <DriverNavLinks
-                    lat={ride.dropoff_lat}
-                    lng={ride.dropoff_lng}
-                    address={ride.dropoff_address}
-                    label="Navigate to Dropoff"
-                  />
-                )}
-
-                <div className="flex gap-2 pt-1">
-                  {ride.status === 'requested' && (
-                    <Button
-                      onClick={() => handleStatusChange(ride.id, 'accepted')}
-                      disabled={bookedSeats + (ride.seats || 1) > 4}
-                      className="flex-1 rounded-xl"
-                    >
-                      {bookedSeats + (ride.seats || 1) > 4
-                        ? 'Not Enough Seats'
-                        : `Accept (${ride.seats || 1} ${(ride.seats || 1) === 1 ? 'Seat' : 'Seats'})`}
-                    </Button>
-                  )}
-
-                  {ride.status === 'accepted' && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => handleStatusChange(ride.id, 'in_progress')}
-                      className="flex-1 rounded-xl"
-                    >
-                      Start Trip
-                    </Button>
-                  )}
-
-                  {ride.status === 'in_progress' && (
-                    <Button
-                      onClick={() => handleStatusChange(ride.id, 'completed')}
-                      className="flex-1 rounded-xl flex items-center justify-center gap-1"
-                    >
-                      <CheckCircle2 className="w-4 h-4" /> Complete & Collect R{ride.fare}
-                    </Button>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

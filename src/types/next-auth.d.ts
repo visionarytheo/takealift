@@ -1,22 +1,31 @@
-import { DefaultSession } from 'next-auth';
-import { JWT } from 'next-auth/jwt';
+import { DefaultSession } from "next-auth";
+import { JWT } from "next-auth/jwt";
+import { UserRole } from "./user.types";
 
-declare module 'next-auth' {
+declare module "next-auth" {
+  interface User {
+    role?: UserRole;
+    phone?: string | null;
+    userCode?: string;
+  }
+
   interface Session {
     user: {
       id: string;
-      role: 'rider' | 'driver';
-    } & DefaultSession['user'];
-  }
-
-  interface User {
-    role: 'rider' | 'driver';
+      userCode?: string;
+      role: UserRole;
+      phone?: string;
+      image?: string | null;
+    } & DefaultSession["user"];
   }
 }
 
-declare module 'next-auth/jwt' {
+declare module "next-auth/jwt" {
   interface JWT {
-    id: string;
-    role: 'rider' | 'driver';
+    id?: string;
+    userCode?: string;
+    role?: UserRole;
+    phone?: string;
+    picture?: string | null;
   }
 }

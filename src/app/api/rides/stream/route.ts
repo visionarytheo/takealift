@@ -1,5 +1,5 @@
-import { auth } from '@/auth';
 import { sql } from '@/lib/db';
+import { auth } from '@/utils/auth';
 
 export async function GET(req: Request) {
   const session = await auth();

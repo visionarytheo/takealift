@@ -1,45 +1,32 @@
-'use client';
+// src/components/RideDashboard.tsx
+"use client";
 
-import { useActionState, useEffect, useOptimistic, useState, useTransition } from 'react';
-import { requestRide, updateRideStatus } from '@/actions/rides';
-import { calculateDatabaseFare } from '@/actions/fares';
-import AddressAutocomplete, { type PlaceResult } from './AddressAutocomplete';
 import {
   Car,
-  Navigation,
   CheckCircle2,
-  Users,
-  Phone,
-  MessageCircle,
   ChevronDown,
   ChevronRight,
-} from 'lucide-react';
-import { DriverNavLinks } from './NavLinks';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+  MessageCircle,
+  Navigation,
+  Phone,
+  Users,
+} from "lucide-react";
+import { useActionState, useEffect, useOptimistic, useState, useTransition } from "react";
+import { calculateDatabaseFare } from "@/actions/fares";
+import { requestRide, updateRideStatus } from "@/actions/rides";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "@/components/ui/toast";
+import type { Ride, RideStatus } from "@/types/ride.types";
+import AddressAutocomplete, { type PlaceResult } from "./AddressAutocomplete";
+import { DriverNavLinks } from "./NavLinks";
 
-type Ride = {
-  id: string;
-  rider_phone: string | null;
-  pickup_address: string;
-  dropoff_address: string;
-  pickup_lat: number | null;
-  pickup_lng: number | null;
-  dropoff_lat: number | null;
-  dropoff_lng: number | null;
-  seats: number;
-  departure_time: string;
-  fare: string;
-  status: 'requested' | 'accepted' | 'in_progress' | 'completed' | 'cancelled';
-  driver_id: string | null;
-};
+type TransitionStatus = Exclude<RideStatus, "REQUESTED">;
 
-type TransitionStatus = Exclude<Ride['status'], 'requested'>;
-
-type TripDirection = 'Outbound' | 'Inbound';
+type TripDirection = "Outbound" | "Inbound";
 
 type RequestGroup = {
   id: string;
@@ -51,8 +38,8 @@ type RequestGroup = {
 };
 
 function toWhatsAppNumber(phone: string) {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('0') && digits.length === 10) {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("0") && digits.length === 10) {
     return `27${digits.slice(1)}`;
   }
   return digits;
@@ -60,47 +47,47 @@ function toWhatsAppNumber(phone: string) {
 
 function isBethlehemAddress(address: string): boolean {
   const lower = address.toLowerCase();
-  return lower.includes('bethlehem') || lower.includes('dihlabeng');
+  return lower.includes("bethlehem") || lower.includes("dihlabeng");
 }
 
 function getTripDirection(pickupAddress: string): TripDirection {
-  return isBethlehemAddress(pickupAddress) ? 'Outbound' : 'Inbound';
+  return isBethlehemAddress(pickupAddress) ? "Outbound" : "Inbound";
 }
 
 function getDestinationTown(address: string): string {
   const lower = address.toLowerCase();
   if (
-    lower.includes('joburg') ||
+    lower.includes("joburg") ||
     lower.includes("jo'burg") ||
-    lower.includes('johannesburg') ||
-    lower.includes('soweto') ||
-    lower.includes('sandton') ||
-    lower.includes('midrand') ||
-    lower.includes('randburg') ||
-    lower.includes('roodepoort')
+    lower.includes("johannesburg") ||
+    lower.includes("soweto") ||
+    lower.includes("sandton") ||
+    lower.includes("midrand") ||
+    lower.includes("randburg") ||
+    lower.includes("roodepoort")
   ) {
-    return 'Johannesburg';
+    return "Johannesburg";
   }
-  if (lower.includes('pretoria') || lower.includes('tshwane') || lower.includes('centurion')) {
-    return 'Pretoria';
+  if (lower.includes("pretoria") || lower.includes("tshwane") || lower.includes("centurion")) {
+    return "Pretoria";
   }
   if (
-    lower.includes('vereeniging') ||
-    lower.includes('emfuleni') ||
-    lower.includes('vanderbijlpark') ||
-    lower.includes('sasolburg')
+    lower.includes("vereeniging") ||
+    lower.includes("emfuleni") ||
+    lower.includes("vanderbijlpark") ||
+    lower.includes("sasolburg")
   ) {
-    return 'Vereeniging';
+    return "Vereeniging";
   }
-  if (lower.includes('bethlehem') || lower.includes('dihlabeng')) {
-    return 'Bethlehem';
+  if (lower.includes("bethlehem") || lower.includes("dihlabeng")) {
+    return "Bethlehem";
   }
 
   const parts = address
-    .split(',')
+    .split(",")
     .map((p) => p.trim())
     .filter(Boolean);
-  return parts.length >= 2 ? parts[parts.length - 2] : parts[0] || 'Other';
+  return parts.length >= 2 ? parts[parts.length - 2] : parts[0] || "Other";
 }
 
 function getDepartureDayInfo(departureTime: string): {
@@ -110,44 +97,44 @@ function getDepartureDayInfo(departureTime: string): {
 } {
   const date = new Date(departureTime);
   if (Number.isNaN(date.getTime())) {
-    return { key: 'unscheduled', label: 'Today', time: '' };
+    return { key: "unscheduled", label: "Today", time: "" };
   }
 
-  const timeZone = 'Africa/Johannesburg';
-  const dayKey = new Intl.DateTimeFormat('en-CA', {
+  const timeZone = "Africa/Johannesburg";
+  const dayKey = new Intl.DateTimeFormat("en-CA", {
     timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   }).format(date);
 
   const now = new Date();
-  const todayKey = new Intl.DateTimeFormat('en-CA', {
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
     timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   }).format(now);
 
   const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const tomorrowKey = new Intl.DateTimeFormat('en-CA', {
+  const tomorrowKey = new Intl.DateTimeFormat("en-CA", {
     timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   }).format(tomorrow);
 
-  const shortDate = new Intl.DateTimeFormat('en-ZA', {
+  const shortDate = new Intl.DateTimeFormat("en-ZA", {
     timeZone,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
+    weekday: "short",
+    day: "numeric",
+    month: "short",
   }).format(date);
 
-  const time = new Intl.DateTimeFormat('en-ZA', {
+  const time = new Intl.DateTimeFormat("en-ZA", {
     timeZone,
-    hour: '2-digit',
-    minute: '2-digit',
+    hour: "2-digit",
+    minute: "2-digit",
     hour12: false,
   }).format(date);
 
@@ -179,16 +166,18 @@ function groupByDestinationAndDay(rides: Ride[], direction: TripDirection): Requ
       }
       acc[groupId].rides.push(ride);
       return acc;
-    }, {})
+    }, {}),
   ).sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.town.localeCompare(b.town));
 }
 
 export default function RideDashboard({
   initialRides,
   role,
+  userPhone,
 }: {
   initialRides: Ride[];
-  role: 'rider' | 'driver';
+  role: "RIDER" | "DRIVER";
+  userPhone?: string | null;
 }) {
   const [rides, setRides] = useState<Ride[]>(initialRides);
   const [state, formAction, isPending] = useActionState(requestRide, null);
@@ -197,10 +186,10 @@ export default function RideDashboard({
   const [pickup, setPickup] = useState<PlaceResult | null>(null);
   const [dropoff, setDropoff] = useState<PlaceResult | null>(null);
   const [seats, setSeats] = useState(1);
-  const [fare, setFare] = useState('');
+  const [fare, setFare] = useState("");
   const [routeLabel, setRouteLabel] = useState<string | null>(null);
   const [calculatingFare, setCalculatingFare] = useState(false);
-  const [selectedDestination, setSelectedDestination] = useState<string>('All');
+  const [selectedDestination, setSelectedDestination] = useState<string>("All");
   const [openSections, setOpenSections] = useState<Record<TripDirection, boolean>>({
     Outbound: true,
     Inbound: true,
@@ -208,9 +197,25 @@ export default function RideDashboard({
 
   const [optimisticRides, setOptimisticRides] = useOptimistic(
     rides,
-    (currentRides, { id, status }: { id: string; status: TransitionStatus }) =>
-      currentRides.map((r) => (r.id === id ? { ...r, status } : r))
+    (currentRides, { rideId, status }: { rideId: string; status: TransitionStatus }) =>
+      currentRides.map((r) => (r.ride_id === rideId ? { ...r, status } : r)),
   );
+
+  useEffect(() => {
+    if (state?.error) {
+      toast.add({
+        title: "Could not request ride",
+        description: state.error,
+        type: "error",
+      });
+    } else if (state?.success) {
+      toast.add({
+        title: "Ride requested",
+        description: state.success,
+        type: "success",
+      });
+    }
+  }, [state]);
 
   useEffect(() => {
     if (!pickup || !dropoff) return;
@@ -232,9 +237,9 @@ export default function RideDashboard({
         setFare(res.fare);
       })
       .catch((err) => {
-        console.error('calculateDatabaseFare failed:', err);
+        console.error("calculateDatabaseFare failed:", err);
         if (cancelled) return;
-        setRouteLabel('Estimated Rate');
+        setRouteLabel("Estimated Rate");
         setFare((25 * seats).toFixed(2));
       })
       .finally(() => {
@@ -247,17 +252,32 @@ export default function RideDashboard({
   }, [pickup, dropoff, seats]);
 
   useEffect(() => {
-    const eventSource = new EventSource('/api/rides/stream');
-    eventSource.onmessage = (event) => {
-      setRides(JSON.parse(event.data));
+    const eventSource = new EventSource("/api/rides/stream");
+    eventSource.onmessage = (event: MessageEvent<string>) => {
+      const parsed: Ride[] = JSON.parse(event.data);
+      setRides(parsed);
     };
     return () => eventSource.close();
   }, []);
 
-  const handleStatusChange = (id: string, status: TransitionStatus) => {
+  const handleStatusChange = (rideId: string, status: TransitionStatus) => {
     startTransition(async () => {
-      setOptimisticRides({ id, status });
-      await updateRideStatus(id, status);
+      setOptimisticRides({ rideId, status });
+      const res = await updateRideStatus(rideId, status);
+
+      if (res?.error) {
+        toast.add({
+          title: "Action failed",
+          description: res.error,
+          type: "error",
+        });
+      } else if (res?.success) {
+        toast.add({
+          title: "Trip updated",
+          description: res.success,
+          type: "success",
+        });
+      }
     });
   };
 
@@ -265,12 +285,14 @@ export default function RideDashboard({
     setOpenSections((prev) => ({ ...prev, [direction]: !prev[direction] }));
   };
 
-  const activeRiderTrip = optimisticRides[0];
+  const activeRiderTrip = optimisticRides.find(
+    (r) => r.status === "REQUESTED" || r.status === "ACCEPTED" || r.status === "IN_PROGRESS",
+  );
 
   const activeDriverRides = optimisticRides.filter(
-    (r) => r.status === 'accepted' || r.status === 'in_progress'
+    (r) => r.status === "ACCEPTED" || r.status === "IN_PROGRESS",
   );
-  const requestedRides = optimisticRides.filter((r) => r.status === 'requested');
+  const requestedRides = optimisticRides.filter((r) => r.status === "REQUESTED");
 
   const bookedSeats = activeDriverRides.reduce((sum, r) => sum + (r.seats || 1), 0);
 
@@ -289,22 +311,22 @@ export default function RideDashboard({
     return acc;
   }, {});
 
-  const destinationTabs = ['All', ...Object.keys(destinationCounts)];
+  const destinationTabs = ["All", ...Object.keys(destinationCounts)];
   const activeFilter =
-    selectedDestination !== 'All' && !destinationCounts[selectedDestination]
-      ? 'All'
+    selectedDestination !== "All" && !destinationCounts[selectedDestination]
+      ? "All"
       : selectedDestination;
 
   const filteredRequests =
-    activeFilter === 'All'
+    activeFilter === "All"
       ? requestedRides
       : requestedRides.filter((r) => getDestinationTown(r.dropoff_address) === activeFilter);
 
   const outboundRequests = filteredRequests.filter(
-    (r) => getTripDirection(r.pickup_address) === 'Outbound'
+    (r) => getTripDirection(r.pickup_address) === "Outbound",
   );
   const inboundRequests = filteredRequests.filter(
-    (r) => getTripDirection(r.pickup_address) === 'Inbound'
+    (r) => getTripDirection(r.pickup_address) === "Inbound",
   );
 
   const directionSections: {
@@ -314,16 +336,16 @@ export default function RideDashboard({
     groups: RequestGroup[];
   }[] = [
     {
-      direction: 'Outbound',
-      subtitle: 'From Bethlehem',
+      direction: "Outbound",
+      subtitle: "From Bethlehem",
       rides: outboundRequests,
-      groups: groupByDestinationAndDay(outboundRequests, 'Outbound'),
+      groups: groupByDestinationAndDay(outboundRequests, "Outbound"),
     },
     {
-      direction: 'Inbound',
-      subtitle: 'Return to Bethlehem',
+      direction: "Inbound",
+      subtitle: "Return to Bethlehem",
       rides: inboundRequests,
-      groups: groupByDestinationAndDay(inboundRequests, 'Inbound'),
+      groups: groupByDestinationAndDay(inboundRequests, "Inbound"),
     },
   ];
 
@@ -332,13 +354,13 @@ export default function RideDashboard({
     const direction = getTripDirection(ride.pickup_address);
 
     return (
-      <Card key={ride.id} className="rounded-2xl">
+      <Card key={ride.ride_id} className="rounded-2xl">
         <CardContent className="p-4 space-y-3">
           <div className="flex justify-between items-start gap-2">
             <div>
               <p className="text-xs uppercase opacity-60">
-                {ride.status.replace('_', ' ')} • {direction} • {ride.seats || 1}{' '}
-                {(ride.seats || 1) === 1 ? 'Seat' : 'Seats'}
+                {ride.status.replace("_", " ")} • {direction} • {ride.seats || 1}{" "}
+                {(ride.seats || 1) === 1 ? "Seat" : "Seats"}
                 {dep.time ? ` • ${dep.label} at ${dep.time}` : ` • ${dep.label}`}
               </p>
               <p className="font-medium text-sm mt-1">{ride.pickup_address}</p>
@@ -350,15 +372,15 @@ export default function RideDashboard({
             <span className="font-bold text-base shrink-0">R {ride.fare}</span>
           </div>
 
-          {ride.rider_phone && ride.status !== 'requested' && (
+          {ride.rider_phone && ride.status !== "REQUESTED" && (
             <div className="flex items-center justify-between px-3 py-2 rounded-xl border text-xs">
               <span className="font-medium">{ride.rider_phone}</span>
               <div className="flex gap-2">
                 <a
                   href={`tel:${ride.rider_phone}`}
                   className={buttonVariants({
-                    size: 'sm',
-                    className: 'h-7 px-2.5 text-xs rounded-lg',
+                    size: "sm",
+                    className: "h-7 px-2.5 text-xs rounded-lg",
                   })}
                 >
                   <Phone className="w-3 h-3 mr-1" /> Call
@@ -368,9 +390,9 @@ export default function RideDashboard({
                   target="_blank"
                   rel="noopener noreferrer"
                   className={buttonVariants({
-                    size: 'sm',
-                    variant: 'secondary',
-                    className: 'h-7 px-2.5 text-xs rounded-lg',
+                    size: "sm",
+                    variant: "secondary",
+                    className: "h-7 px-2.5 text-xs rounded-lg",
                   })}
                 >
                   <MessageCircle className="w-3 h-3 mr-1" /> WhatsApp
@@ -379,7 +401,7 @@ export default function RideDashboard({
             </div>
           )}
 
-          {ride.status === 'accepted' && (
+          {ride.status === "ACCEPTED" && (
             <DriverNavLinks
               lat={ride.pickup_lat}
               lng={ride.pickup_lng}
@@ -388,7 +410,7 @@ export default function RideDashboard({
             />
           )}
 
-          {ride.status === 'in_progress' && (
+          {ride.status === "IN_PROGRESS" && (
             <DriverNavLinks
               lat={ride.dropoff_lat}
               lng={ride.dropoff_lng}
@@ -398,31 +420,31 @@ export default function RideDashboard({
           )}
 
           <div className="flex gap-2 pt-1">
-            {ride.status === 'requested' && (
+            {ride.status === "REQUESTED" && (
               <Button
-                onClick={() => handleStatusChange(ride.id, 'accepted')}
+                onClick={() => handleStatusChange(ride.ride_id, "ACCEPTED")}
                 disabled={bookedSeats + (ride.seats || 1) > 4}
                 className="flex-1 rounded-xl"
               >
                 {bookedSeats + (ride.seats || 1) > 4
-                  ? 'Not Enough Seats'
-                  : `Accept (${ride.seats || 1} ${(ride.seats || 1) === 1 ? 'Seat' : 'Seats'})`}
+                  ? "Not Enough Seats"
+                  : `Accept (${ride.seats || 1} ${(ride.seats || 1) === 1 ? "Seat" : "Seats"})`}
               </Button>
             )}
 
-            {ride.status === 'accepted' && (
+            {ride.status === "ACCEPTED" && (
               <Button
                 variant="secondary"
-                onClick={() => handleStatusChange(ride.id, 'in_progress')}
+                onClick={() => handleStatusChange(ride.ride_id, "IN_PROGRESS")}
                 className="flex-1 rounded-xl"
               >
                 Start Trip
               </Button>
             )}
 
-            {ride.status === 'in_progress' && (
+            {ride.status === "IN_PROGRESS" && (
               <Button
-                onClick={() => handleStatusChange(ride.id, 'completed')}
+                onClick={() => handleStatusChange(ride.ride_id, "COMPLETED")}
                 className="flex-1 rounded-xl flex items-center justify-center gap-1"
               >
                 <CheckCircle2 className="w-4 h-4" /> Complete & Collect R{ride.fare}
@@ -437,7 +459,7 @@ export default function RideDashboard({
   return (
     <div className="max-w-md mx-auto p-4 space-y-6">
       {/* RIDER VIEW */}
-      {role === 'rider' && !activeRiderTrip && (
+      {role === "RIDER" && !activeRiderTrip && (
         <Card className="rounded-2xl">
           <CardHeader className="pb-3">
             <CardTitle className="text-lg font-semibold flex items-center gap-2">
@@ -455,8 +477,8 @@ export default function RideDashboard({
                   allowCurrentLocation
                   onSelect={setPickup}
                 />
-                <input type="hidden" name="pickup_lat" value={pickup?.lat ?? ''} />
-                <input type="hidden" name="pickup_lng" value={pickup?.lng ?? ''} />
+                <input type="hidden" name="pickup_lat" value={pickup?.lat ?? ""} />
+                <input type="hidden" name="pickup_lng" value={pickup?.lng ?? ""} />
 
                 <AddressAutocomplete
                   name="dropoff"
@@ -465,8 +487,8 @@ export default function RideDashboard({
                   iconColor=""
                   onSelect={setDropoff}
                 />
-                <input type="hidden" name="dropoff_lat" value={dropoff?.lat ?? ''} />
-                <input type="hidden" name="dropoff_lng" value={dropoff?.lng ?? ''} />
+                <input type="hidden" name="dropoff_lat" value={dropoff?.lat ?? ""} />
+                <input type="hidden" name="dropoff_lng" value={dropoff?.lng ?? ""} />
 
                 {/* Contact Cell Number */}
                 <div className="relative">
@@ -475,6 +497,7 @@ export default function RideDashboard({
                     name="rider_phone"
                     type="tel"
                     inputMode="tel"
+                    defaultValue={userPhone ?? ""}
                     placeholder="Cell phone number (e.g. 072 123 4567)"
                     required
                     className="pl-9 rounded-xl"
@@ -517,7 +540,7 @@ export default function RideDashboard({
                 {/* Fare Summary */}
                 <div className="flex items-center justify-between px-3 py-2.5 rounded-xl border text-sm">
                   <span className="text-xs font-medium opacity-75">
-                    {calculatingFare ? 'Checking route fare...' : routeLabel || 'Total Fare (ZAR)'}
+                    {calculatingFare ? "Checking route fare..." : routeLabel || "Total Fare (ZAR)"}
                   </span>
                   <div className="flex items-center gap-1 font-bold">
                     <span>R</span>
@@ -543,8 +566,8 @@ export default function RideDashboard({
                 className="w-full rounded-xl"
               >
                 {isPending
-                  ? 'Requesting...'
-                  : `Confirm Ride (${seats} ${seats === 1 ? 'Seat' : 'Seats'})`}
+                  ? "Requesting..."
+                  : `Confirm Ride (${seats} ${seats === 1 ? "Seat" : "Seats"})`}
               </Button>
             </form>
           </CardContent>
@@ -552,13 +575,13 @@ export default function RideDashboard({
       )}
 
       {/* ACTIVE RIDER TRIP CARD */}
-      {role === 'rider' && activeRiderTrip && (
+      {role === "RIDER" && activeRiderTrip && (
         <Card className="rounded-2xl">
           <CardContent className="p-5 space-y-4">
             <div className="flex justify-between items-center">
               <Badge variant="secondary" className="uppercase tracking-wider">
-                {activeRiderTrip.status.replace('_', ' ')} • {activeRiderTrip.seats || 1}{' '}
-                {(activeRiderTrip.seats || 1) === 1 ? 'Seat' : 'Seats'}
+                {activeRiderTrip.status.replace("_", " ")} • {activeRiderTrip.seats || 1}{" "}
+                {(activeRiderTrip.seats || 1) === 1 ? "Seat" : "Seats"}
               </Badge>
               <span className="font-bold text-lg">R {activeRiderTrip.fare}</span>
             </div>
@@ -580,11 +603,11 @@ export default function RideDashboard({
               )}
             </div>
 
-            {activeRiderTrip.status === 'requested' && (
+            {activeRiderTrip.status === "REQUESTED" && (
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => handleStatusChange(activeRiderTrip.id, 'cancelled')}
+                onClick={() => handleStatusChange(activeRiderTrip.ride_id, "CANCELLED")}
                 className="w-full rounded-xl"
               >
                 Cancel Request
@@ -595,7 +618,7 @@ export default function RideDashboard({
       )}
 
       {/* DRIVER VIEW */}
-      {role === 'driver' && (
+      {role === "DRIVER" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -619,8 +642,8 @@ export default function RideDashboard({
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider opacity-70">
                 Active Manifest
-                {activeManifestDirection ? ` • ${activeManifestDirection}` : ''}
-                {activeManifestTown ? ` to ${activeManifestTown}` : ''}
+                {activeManifestDirection ? ` • ${activeManifestDirection}` : ""}
+                {activeManifestTown ? ` to ${activeManifestTown}` : ""}
               </p>
               {activeDriverRides.map((ride) => renderRideCard(ride))}
             </div>
@@ -631,13 +654,13 @@ export default function RideDashboard({
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {destinationTabs.map((town) => {
                 const count =
-                  town === 'All' ? requestedRides.length : destinationCounts[town] || 0;
+                  town === "All" ? requestedRides.length : destinationCounts[town] || 0;
                 return (
                   <Button
                     key={town}
                     type="button"
                     size="sm"
-                    variant={activeFilter === town ? 'default' : 'outline'}
+                    variant={activeFilter === town ? "default" : "outline"}
                     onClick={() => setSelectedDestination(town)}
                     className="rounded-full text-xs shrink-0"
                   >
@@ -675,8 +698,8 @@ export default function RideDashboard({
                         </div>
                       </div>
                       <Badge variant="secondary" className="text-xs">
-                        {dirRides.length} {dirRides.length === 1 ? 'trip' : 'trips'} •{' '}
-                        {totalDirectionSeats} {totalDirectionSeats === 1 ? 'seat' : 'seats'}
+                        {dirRides.length} {dirRides.length === 1 ? "trip" : "trips"} •{" "}
+                        {totalDirectionSeats} {totalDirectionSeats === 1 ? "seat" : "seats"}
                       </Badge>
                     </button>
 
@@ -685,13 +708,13 @@ export default function RideDashboard({
                         {groups.length === 0 ? (
                           <p className="text-xs opacity-60 text-center py-2">
                             No {direction.toLowerCase()} requests
-                            {activeFilter !== 'All' ? ` to ${activeFilter}` : ''}.
+                            {activeFilter !== "All" ? ` to ${activeFilter}` : ""}.
                           </p>
                         ) : (
                           groups.map((group) => {
                             const totalGroupSeats = group.rides.reduce(
                               (sum, r) => sum + (r.seats || 1),
-                              0
+                              0,
                             );
                             const isDifferentDirection =
                               activeManifestDirection &&
@@ -707,7 +730,7 @@ export default function RideDashboard({
                               : isDifferentTown
                                 ? `Different destination from your active ${activeManifestTown} trip`
                                 : isDifferentDay
-                                  ? 'Different departure day from your active trip'
+                                  ? "Different departure day from your active trip"
                                   : null;
 
                             return (
@@ -717,7 +740,7 @@ export default function RideDashboard({
                                     → {group.town} • {group.dayLabel}
                                   </h3>
                                   <span className="text-xs opacity-70">
-                                    {totalGroupSeats} {totalGroupSeats === 1 ? 'seat' : 'seats'}{' '}
+                                    {totalGroupSeats} {totalGroupSeats === 1 ? "seat" : "seats"}{" "}
                                     requested
                                   </span>
                                 </div>

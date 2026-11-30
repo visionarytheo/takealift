@@ -1,16 +1,16 @@
-import { auth, signIn, signOut } from '@/auth';
-import { sql } from '@/lib/db';
-import RideDashboard from '@/components/RideDashboard';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+import { redirect } from "next/navigation";
+import RideDashboard from "@/components/RideDashboard";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { sql } from "@/lib/db";
+import { auth, signIn, signOut } from "@/utils/auth";
+import { Ride } from "@/types/ride.types";
 
 export default async function HomePage() {
   const session = await auth();
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
     return (
       <main className="min-h-screen flex items-center justify-center p-4">
         <Card className="w-full max-w-sm rounded-2xl">
@@ -19,39 +19,14 @@ export default async function HomePage() {
           </CardHeader>
           <CardContent>
             <form
-              action={async (formData) => {
-                'use server';
-                await signIn('credentials', formData);
+              action={async () => {
+                "use server";
+                await signIn("google");
               }}
               className="space-y-4"
             >
-              <div className="space-y-1.5">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  name="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  required
-                  className="rounded-xl"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="role">Account Role</Label>
-                <select
-                  id="role"
-                  name="role"
-                  defaultValue="rider"
-                  className="flex h-10 w-full rounded-xl border px-3 py-2 text-sm"
-                >
-                  <option value="rider">Sign in as Passenger</option>
-                  <option value="driver">Sign in as Driver</option>
-                </select>
-              </div>
-
               <Button type="submit" className="w-full rounded-xl">
-                Continue
+                Continue with Google
               </Button>
             </form>
           </CardContent>
@@ -60,18 +35,53 @@ export default async function HomePage() {
     );
   }
 
-  const role = (session.user as any).role as 'rider' | 'driver';
+  const userPhone = session.user.phone ?? null;
+  if (!userPhone) {
+    redirect("/dashboard/settings");
+  }
+
+  const role = session.user.role === "DRIVER" ? "DRIVER" : "RIDER";
 
   const initialRides =
-    role === 'driver'
-      ? await sql`
-          SELECT * FROM rides
-          WHERE status = 'requested' OR (driver_id = ${session.user.id!} AND status IN ('accepted', 'in_progress'))
+    role === "DRIVER"
+      ? await sql<Ride[]>`
+          SELECT
+            ride_id,
+            rider_phone,
+            pickup_address,
+            dropoff_address,
+            pickup_lat,
+            pickup_lng,
+            dropoff_lat,
+            dropoff_lng,
+            seats,
+            departure_time,
+            fare,
+            status,
+            driver_id
+          FROM rides
+          WHERE status = 'REQUESTED'
+             OR (driver_id = ${session.user.id}::uuid AND status IN ('ACCEPTED', 'IN_PROGRESS'))
           ORDER BY created_at DESC
         `
-      : await sql`
-          SELECT * FROM rides
-          WHERE rider_id = ${session.user.id!} AND status IN ('requested', 'accepted', 'in_progress')
+      : await sql<Ride[]>`
+          SELECT
+            ride_id,
+            rider_phone,
+            pickup_address,
+            dropoff_address,
+            pickup_lat,
+            pickup_lng,
+            dropoff_lat,
+            dropoff_lng,
+            seats,
+            departure_time,
+            fare,
+            status,
+            driver_id
+          FROM rides
+          WHERE rider_id = ${session.user.id}::uuid
+            AND status IN ('REQUESTED', 'ACCEPTED', 'IN_PROGRESS')
           ORDER BY created_at DESC
           LIMIT 1
         `;
@@ -83,12 +93,12 @@ export default async function HomePage() {
           <div className="flex items-center gap-2">
             <span className="font-bold">TakeALift</span>
             <Badge variant="secondary" className="capitalize">
-              {role}
+              {role.toLowerCase()}
             </Badge>
           </div>
           <form
             action={async () => {
-              'use server';
+              "use server";
               await signOut();
             }}
           >
@@ -100,7 +110,11 @@ export default async function HomePage() {
       </header>
 
       <main className="max-w-md mx-auto py-2">
-        <RideDashboard initialRides={initialRides as any} role={role} />
+        <RideDashboard
+          initialRides={initialRides}
+          role={role}
+          userPhone={userPhone}
+        />
       </main>
     </div>
   );

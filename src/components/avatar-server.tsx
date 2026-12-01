@@ -95,7 +95,7 @@ export async function AvatarServer() {
           <form
             action={async () => {
               "use server";
-              await signOut({ redirectTo: "/signin" });
+              await signOut({ redirectTo: "/auth/signin" });
             }}
           >
             <DropdownMenuItem

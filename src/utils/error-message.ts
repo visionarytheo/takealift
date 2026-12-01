@@ -1,4 +1,4 @@
-// src/utils/errors.ts
+// src/utils/error-message.ts
 
 export function getErrorMessage(error: unknown): string {
     if (error instanceof Error) {

@@ -20,8 +20,9 @@ export function estimateTrip(
 
   const safeSeats = Math.min(4, Math.max(1, Math.round(seats || 1)));
 
-  // R15 base + R9/km per seat (minimum R25/seat)
-  const pricePerSeat = Math.max(25, Math.round(15 + roadKm * 9));
+  // R15 base + R1.45/km per seat, rounded to nearest R5 (minimum R25/seat)
+  const rawPerSeat = 15 + roadKm * 1.45;
+  const pricePerSeat = Math.max(25, Math.round(rawPerSeat / 5) * 5);
   const totalFare = pricePerSeat * safeSeats;
 
   return {

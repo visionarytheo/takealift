@@ -107,7 +107,15 @@ VALUES
   ('Bethlehem', 'Johannesburg', 400.00, 1600.00),
   ('Johannesburg', 'Bethlehem', 400.00, 1600.00),
   ('Bethlehem', 'Pretoria', 450.00, 1800.00),
-  ('Pretoria', 'Bethlehem', 450.00, 1800.00)
+  ('Pretoria', 'Bethlehem', 450.00, 1800.00),
+  ('Reitz', 'Pretoria', 450.00, 1800.00),
+  ('Pretoria', 'Reitz', 450.00, 1800.00),
+  ('Reitz', 'Johannesburg', 400.00, 1600.00),
+  ('Johannesburg', 'Reitz', 400.00, 1600.00),
+  ('Reitz', 'Vereeniging', 300.00, 1200.00),
+  ('Vereeniging', 'Reitz', 300.00, 1200.00),
+  ('Reitz', 'Bethlehem', 100.00, 400.00),
+  ('Bethlehem', 'Reitz', 100.00, 400.00)
 ON CONFLICT (origin_town, destination_town) DO NOTHING;
 
 CREATE TRIGGER update_addresses_modtime

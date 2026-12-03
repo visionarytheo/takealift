@@ -1,13 +1,36 @@
 import type { PlaceResult } from '@/components/AddressAutocomplete';
 
 const TOWN_ALIASES: Record<string, string[]> = {
+  Reitz: ['reitz', 'petsana', 'nketoana'],
   Bethlehem: ['bethlehem', 'bohlokong', 'vuka', 'dihlabeng', 'panorama', 'jordania'],
   Vereeniging: ['vereeniging', 'vanderbijlpark', 'emfuleni', 'meyerton', 'sharpeville', 'vaal'],
-  Johannesburg: ['johannesburg', 'joburg', 'sandton', 'soweto', 'midrand', 'randburg', 'roodepoort', 'germiston', 'kempton park', 'benoni', 'boksburg'],
-  Pretoria: ['pretoria', 'tshwane', 'centurion', 'hatfield', 'menlyn', 'mamelodi', 'soshanguve', 'atteridgeville'],
+  Johannesburg: [
+    'johannesburg',
+    'joburg',
+    'sandton',
+    'soweto',
+    'midrand',
+    'randburg',
+    'roodepoort',
+    'germiston',
+    'kempton park',
+    'benoni',
+    'boksburg',
+  ],
+  Pretoria: [
+    'pretoria',
+    'tshwane',
+    'centurion',
+    'hatfield',
+    'menlyn',
+    'mamelodi',
+    'soshanguve',
+    'atteridgeville',
+  ],
 };
 
 const TOWN_CENTERS: { town: string; lat: number; lng: number; radiusKm: number }[] = [
+  { town: 'Reitz', lat: -27.8014, lng: 28.4272, radiusKm: 15 },
   { town: 'Bethlehem', lat: -28.2308, lng: 28.3071, radiusKm: 20 },
   { town: 'Vereeniging', lat: -26.6731, lng: 27.9261, radiusKm: 25 },
   { town: 'Johannesburg', lat: -26.2041, lng: 28.0473, radiusKm: 35 },
@@ -44,8 +67,16 @@ export function extractTownName(place: Pick<PlaceResult, 'label' | 'lat' | 'lng'
     }
   }
 
-  // 3. Fallback: pick the town/city segment before the province (e.g., "Clarens, Free State" -> "Clarens")
-  const parts = place.label.split(',').map((p) => p.trim()).filter(Boolean);
+  // 3. Fallback: strip municipality/province noise (e.g., "Clarens, Dihlabeng Local Municipality, Free State" -> "Clarens")
+  const parts = place.label
+    .split(',')
+    .map((p) => p.trim())
+    .filter(
+      (p) =>
+        Boolean(p) &&
+        !/municipality|district|ward\s+\d+|south africa/i.test(p)
+    );
+
   if (parts.length >= 2) {
     return parts[parts.length - 2];
   }

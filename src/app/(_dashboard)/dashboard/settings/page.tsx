@@ -1,25 +1,35 @@
 // src/app/dashboard/settings/page.tsx
 import { redirect } from "next/navigation";
-import { auth } from "@/utils/auth";
 import { PhoneForm } from "@/components/settings/PhoneForm";
+import { getUserApprovalById } from "@/queries/user.queries";
+import { auth } from "@/utils/auth";
 
-export default async function SettingsPage() {
-  const session = await auth();
+interface SettingsPageProps {
+    searchParams: Promise<{ invite?: string }>;
+}
 
-  if (!session?.user) {
-    redirect("/auth/signin");
-  }
+export default async function SettingsPage({ searchParams }: SettingsPageProps) {
+    const session = await auth();
 
-  return (
-    <main className="p-6 space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">Account Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          Add your cell number so you can book or accept lifts.
-        </p>
-      </div>
+    if (!session?.user?.id) {
+        redirect("/auth/signin");
+    }
 
-      <PhoneForm initialPhone={session.user.phone ?? ""} />
-    </main>
-  );
+    const [{ invite }, dbUser] = await Promise.all([
+        searchParams,
+        getUserApprovalById(session.user.id),
+    ]);
+
+    return (
+        <main className="p-6 space-y-6">
+            <div>
+                <h1 className="text-xl font-semibold">Account Settings</h1>
+                <p className="text-sm text-muted-foreground">
+                    Add your cell number so you can book or accept lifts.
+                </p>
+            </div>
+
+            <PhoneForm initialPhone={dbUser?.phone ?? ""} inviteToken={invite} />
+        </main>
+    );
 }

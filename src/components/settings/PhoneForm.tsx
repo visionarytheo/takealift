@@ -27,9 +27,10 @@ export interface PhoneFormInput {
 
 interface PhoneFormProps {
     initialPhone?: string | null;
+    inviteToken?: string;
 }
 
-export function PhoneForm({ initialPhone }: PhoneFormProps) {
+export function PhoneForm({ initialPhone, inviteToken }: PhoneFormProps) {
     const [isPending, startTransition] = useTransition();
     const router = useRouter();
 
@@ -48,6 +49,7 @@ export function PhoneForm({ initialPhone }: PhoneFormProps) {
                 const res = await updateUserPhoneAction({
                     country_code: data.country_code,
                     phone: data.phone,
+                    invite_token: inviteToken,
                 });
 
                 if (res?.error) {

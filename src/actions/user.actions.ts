@@ -3,6 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
+import { redeemInviteToken } from "@/queries/invite.queries";
 import { auth, signOut } from "@/utils/auth";
 import { getErrorMessage } from "@/utils/error-message";
 import { normalizePhoneNumber } from "@/utils/phone-util";
@@ -10,6 +11,7 @@ import { normalizePhoneNumber } from "@/utils/phone-util";
 export interface UpdateUserPhoneInput {
     country_code: string;
     phone: string;
+    invite_token?: string;
 }
 
 export async function updateUserPhoneAction(data: UpdateUserPhoneInput) {
@@ -19,7 +21,7 @@ export async function updateUserPhoneAction(data: UpdateUserPhoneInput) {
         return { error: "Unauthorized" };
     }
 
-    const { country_code, phone } = data;
+    const { country_code, phone, invite_token } = data;
 
     if (!country_code || country_code.trim() === "") {
         return { error: "Country code is required" };
@@ -36,15 +38,35 @@ export async function updateUserPhoneAction(data: UpdateUserPhoneInput) {
     }
 
     try {
+        const savedPhone = normalizedPhone.trim();
+
         const updateResult = await sql<{ phone: string }[]>`
             UPDATE users
-            SET phone = ${normalizedPhone.trim()}
+            SET phone = ${savedPhone}
             WHERE id = ${session.user.id}::uuid
             RETURNING phone
         `;
 
         if (!updateResult || updateResult.length === 0) {
             return { error: "User not found or update failed" };
+        }
+
+        let inviteMessage = "";
+
+        if (invite_token && invite_token.trim() !== "") {
+            const redeemed = await redeemInviteToken({
+                token: invite_token.trim(),
+                userId: session.user.id,
+                phoneNumber: savedPhone,
+            });
+
+            if (redeemed) {
+                revalidatePath(`/invite/${invite_token.trim()}`);
+                inviteMessage =
+                    " Invite accepted and linked to your inviter (pending admin approval).";
+            } else {
+                inviteMessage = " Note: Your phone number did not match an active invite link.";
+            }
         }
 
         revalidatePath("/");
@@ -54,7 +76,7 @@ export async function updateUserPhoneAction(data: UpdateUserPhoneInput) {
         await signOut({ redirect: false });
 
         return {
-            success: "Phone number saved. Please sign in again to continue.",
+            success: `Phone number saved.${inviteMessage} Please sign in again to continue.`,
         };
     } catch (error) {
         return { error: getErrorMessage(error) };

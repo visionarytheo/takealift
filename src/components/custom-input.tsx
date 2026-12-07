@@ -319,9 +319,7 @@ export function CountrySelect<T extends FieldValues>({
                                                 unoptimized
                                                 className="mr-2 h-4 w-6 object-cover"
                                             />
-                                            <span className="truncate">
-                                                {selectedCountry.name}
-                                            </span>
+                                            <span className="truncate">{selectedCountry.name}</span>
                                         </>
                                     ) : (
                                         <span className="text-muted-foreground">

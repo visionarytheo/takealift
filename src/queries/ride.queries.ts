@@ -1,12 +1,9 @@
 import { sql } from "@/lib/db";
 import type { Ride } from "@/types/ride.types";
 
-export async function getRidesForUser(
-  userId: string,
-  role: "RIDER" | "DRIVER",
-): Promise<Ride[]> {
-  if (role === "DRIVER") {
-    return sql<Ride[]>`
+export async function getRidesForUser(userId: string, role: "RIDER" | "DRIVER"): Promise<Ride[]> {
+    if (role === "DRIVER") {
+        return sql<Ride[]>`
       SELECT
         ride_id,
         rider_id,
@@ -27,9 +24,9 @@ export async function getRidesForUser(
          OR (driver_id = ${userId}::uuid AND status IN ('ACCEPTED', 'IN_PROGRESS'))
       ORDER BY created_at DESC
     `;
-  }
+    }
 
-  return sql<Ride[]>`
+    return sql<Ride[]>`
     SELECT
       ride_id,
       rider_id,

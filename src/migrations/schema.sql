@@ -47,6 +47,16 @@ CREATE TABLE users (
   CONSTRAINT uq_users_phone UNIQUE (phone)
 );
 
+CREATE TABLE IF NOT EXISTS invites (
+  token TEXT PRIMARY KEY,
+  inviter_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  phone_number TEXT NOT NULL,
+  used_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  used_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '48 hours'),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE accounts (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

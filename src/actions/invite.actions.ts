@@ -8,6 +8,7 @@ import {
     getInviterEligibility,
     hasActiveInviteForPhone,
     insertInvite,
+    isPhoneRegistered,
     redeemInviteToken,
 } from "@/queries/invite.queries";
 import { getUserApprovalById } from "@/queries/user.queries";
@@ -47,6 +48,12 @@ export async function createInviteAction(data: CreateInviteInput) {
     const whatsappPhone = cleanPhone.replace(/\D/g, "");
 
     try {
+        const alreadyRegistered = await isPhoneRegistered(cleanPhone);
+
+        if (alreadyRegistered) {
+            return { error: "This phone number is already registered on TakeALift." };
+        }
+
         const inviter = await getInviterEligibility(session.user.id);
 
         if (!inviter) {
@@ -155,7 +162,7 @@ export async function redeemInviteAction(token: string) {
         }
 
         revalidatePath("/dashboard");
-        revalidatePath("/settings");
+        revalidatePath("/dashboard/settings");
 
         return {
             success:

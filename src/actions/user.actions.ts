@@ -3,8 +3,8 @@
 
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
-import { redeemInviteToken } from "@/queries/invite.queries";
-import { auth, signOut } from "@/utils/auth";
+import { redeemActiveInviteByPhone, redeemInviteToken } from "@/queries/invite.queries";
+import { auth } from "@/utils/auth";
 import { getErrorMessage } from "@/utils/error-message";
 import { normalizePhoneNumber } from "@/utils/phone-util";
 
@@ -40,6 +40,18 @@ export async function updateUserPhoneAction(data: UpdateUserPhoneInput) {
     try {
         const savedPhone = normalizedPhone.trim();
 
+        const existingOwner = await sql<{ id: string }[]>`
+            SELECT id
+            FROM users
+            WHERE phone = ${savedPhone}
+              AND id <> ${session.user.id}::uuid
+            LIMIT 1
+        `;
+
+        if (existingOwner.length > 0) {
+            return { error: "This phone number is already linked to another account." };
+        }
+
         const updateResult = await sql<{ phone: string }[]>`
             UPDATE users
             SET phone = ${savedPhone}
@@ -67,18 +79,35 @@ export async function updateUserPhoneAction(data: UpdateUserPhoneInput) {
             } else {
                 inviteMessage = " Note: Your phone number did not match an active invite link.";
             }
+        } else {
+            const redeemedByPhone = await redeemActiveInviteByPhone({
+                userId: session.user.id,
+                phoneNumber: savedPhone,
+            });
+
+            if (redeemedByPhone) {
+                inviteMessage =
+                    " Invite accepted and linked to your inviter (pending admin approval).";
+            }
         }
 
         revalidatePath("/");
         revalidatePath("/dashboard");
         revalidatePath("/dashboard/settings");
 
-        await signOut({ redirect: false });
-
         return {
-            success: `Phone number saved.${inviteMessage} Please sign in again to continue.`,
+            success: `Phone number saved.${inviteMessage}`,
         };
     } catch (error) {
+        if (
+            typeof error === "object" &&
+            error !== null &&
+            "code" in error &&
+            error.code === "23505"
+        ) {
+            return { error: "This phone number is already linked to another account." };
+        }
+
         return { error: getErrorMessage(error) };
     }
 }

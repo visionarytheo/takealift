@@ -39,6 +39,17 @@ export async function getInviterEligibility(
     return result[0];
 }
 
+export async function isPhoneRegistered(phoneNumber: string): Promise<boolean> {
+    const result = await sql<{ id: string }[]>`
+    SELECT id
+    FROM users
+    WHERE phone = ${phoneNumber}
+    LIMIT 1
+  `;
+
+    return result.length > 0;
+}
+
 export async function hasActiveInviteForPhone(phoneNumber: string): Promise<boolean> {
     const result = await sql<{ token: string }[]>`
     SELECT token
@@ -106,6 +117,49 @@ export async function redeemInviteToken({
         AND expires_at > NOW()
         AND phone_number = ${phoneNumber}
         AND inviter_id <> ${userId}::uuid
+      RETURNING token, inviter_id
+    `;
+
+        if (updatedInvite.length === 0) {
+            return false;
+        }
+
+        const inviterId = updatedInvite[0].inviter_id;
+
+        await tx`
+      UPDATE users
+      SET invited_by = COALESCE(invited_by, ${inviterId}::uuid)
+      WHERE id = ${userId}::uuid
+    `;
+
+        return true;
+    });
+
+    return redeemed;
+}
+
+export async function redeemActiveInviteByPhone({
+    userId,
+    phoneNumber,
+}: {
+    userId: string;
+    phoneNumber: string;
+}): Promise<boolean> {
+    const redeemed = await sql.begin(async (tx) => {
+        const updatedInvite = await tx<{ token: string; inviter_id: string }[]>`
+      UPDATE invites
+      SET used_by = ${userId}::uuid,
+          used_at = NOW()
+      WHERE token = (
+        SELECT token
+        FROM invites
+        WHERE phone_number = ${phoneNumber}
+          AND used_at IS NULL
+          AND expires_at > NOW()
+          AND inviter_id <> ${userId}::uuid
+        ORDER BY created_at DESC
+        LIMIT 1
+      )
       RETURNING token, inviter_id
     `;
 

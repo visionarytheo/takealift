@@ -33,6 +33,10 @@ type PhotonResponse = {
     features?: PhotonFeature[];
 };
 
+const SA_BBOX = "16.45,-34.84,32.89,-22.12";
+const BETHLEHEM_LAT = -28.2308;
+const BETHLEHEM_LON = 28.3071;
+
 export default function AddressAutocomplete({
     name,
     placeholder,
@@ -55,6 +59,7 @@ export default function AddressAutocomplete({
     const [locating, setLocating] = useState(false);
     const [geoError, setGeoError] = useState<string | null>(null);
     const skipNextFetch = useRef(false);
+    const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         if (value !== undefined) {
@@ -67,6 +72,17 @@ export default function AddressAutocomplete({
             });
         }
     }, [value]);
+
+    useEffect(() => {
+        const handleOutsideClick = (event: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+                setIsOpen(false);
+            }
+        };
+
+        document.addEventListener("mousedown", handleOutsideClick);
+        return () => document.removeEventListener("mousedown", handleOutsideClick);
+    }, []);
 
     useEffect(() => {
         if (skipNextFetch.current) {
@@ -85,11 +101,25 @@ export default function AddressAutocomplete({
         const timer = setTimeout(async () => {
             setLoading(true);
             try {
-                const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
-                    trimmed,
-                )}&limit=5&lat=-28.2308&lon=28.3071`;
+                const params = new URLSearchParams({
+                    q: trimmed,
+                    limit: "6",
+                    lang: "en",
+                    lat: String(BETHLEHEM_LAT),
+                    lon: String(BETHLEHEM_LON),
+                    bbox: SA_BBOX,
+                });
 
-                const res = await fetch(url, { signal: controller.signal });
+                const res = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
+                    signal: controller.signal,
+                });
+
+                if (!res.ok) {
+                    setSuggestions([]);
+                    setIsOpen(false);
+                    return;
+                }
+
                 const data = (await res.json()) as PhotonResponse;
 
                 const typedNumberMatch = trimmed.match(/^(\d+[A-Za-z/-]*)\s+/);
@@ -101,47 +131,54 @@ export default function AddressAutocomplete({
                     .map((s) => s.trim())
                     .filter(Boolean);
 
-                const results: PlaceResult[] = (data.features ?? [])
-                    .map((feature): PlaceResult | null => {
-                        const coords = feature.geometry?.coordinates;
-                        if (!coords || coords.length < 2) {
-                            return null;
+                const seenLabels = new Set<string>();
+                const results: PlaceResult[] = [];
+
+                for (const feature of data.features ?? []) {
+                    const coords = feature.geometry?.coordinates;
+                    if (!coords || coords.length < 2) {
+                        continue;
+                    }
+
+                    const p = feature.properties ?? {};
+                    const houseNo = p.housenumber || typedNumber;
+
+                    const primaryLine = p.street || p.name || "";
+                    const firstSegment =
+                        houseNo && primaryLine && !primaryLine.startsWith(houseNo)
+                            ? `${houseNo} ${primaryLine}`
+                            : primaryLine;
+
+                    const baseParts = [
+                        firstSegment,
+                        p.street && p.name && p.name !== p.street ? p.name : null,
+                        p.suburb || p.district,
+                        p.city || p.town || p.village,
+                        p.state,
+                    ]
+                        .filter((part): part is string => Boolean(part))
+                        .filter((v, i, arr) => arr.indexOf(v) === i);
+
+                    const joinedLower = baseParts.join(" ").toLowerCase();
+                    for (const extra of commaParts) {
+                        if (!joinedLower.includes(extra.toLowerCase())) {
+                            const capitalized = extra.replace(/\b\w/g, (c) => c.toUpperCase());
+                            baseParts.splice(1, 0, capitalized);
                         }
+                    }
 
-                        const p = feature.properties ?? {};
-                        const houseNo = p.housenumber || typedNumber;
+                    const label = baseParts.join(", ");
+                    if (!label || seenLabels.has(label.toLowerCase())) {
+                        continue;
+                    }
 
-                        const primaryLine = p.street || p.name || "";
-                        const firstSegment =
-                            houseNo && primaryLine && !primaryLine.startsWith(houseNo)
-                                ? `${houseNo} ${primaryLine}`
-                                : primaryLine;
-
-                        const baseParts = [
-                            firstSegment,
-                            p.street && p.name && p.name !== p.street ? p.name : null,
-                            p.suburb || p.district,
-                            p.city || p.town || p.village,
-                            p.state,
-                        ]
-                            .filter(Boolean)
-                            .filter((v, i, arr) => arr.indexOf(v) === i);
-
-                        const joinedLower = baseParts.join(" ").toLowerCase();
-                        for (const extra of commaParts) {
-                            if (!joinedLower.includes(extra.toLowerCase())) {
-                                const capitalized = extra.replace(/\b\w/g, (c) => c.toUpperCase());
-                                baseParts.splice(1, 0, capitalized);
-                            }
-                        }
-
-                        return {
-                            label: baseParts.join(", "),
-                            lng: coords[0],
-                            lat: coords[1],
-                        };
-                    })
-                    .filter((item): item is PlaceResult => item !== null);
+                    seenLabels.add(label.toLowerCase());
+                    results.push({
+                        label,
+                        lng: coords[0],
+                        lat: coords[1],
+                    });
+                }
 
                 setSuggestions(results);
                 setIsOpen(results.length > 0);
@@ -152,7 +189,7 @@ export default function AddressAutocomplete({
             } finally {
                 setLoading(false);
             }
-        }, 300);
+        }, 350);
 
         return () => {
             clearTimeout(timer);
@@ -185,20 +222,22 @@ export default function AddressAutocomplete({
                 let label = `Pinned Location (${lat}, ${lng})`;
                 try {
                     const res = await fetch(
-                        `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`,
+                        `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`,
                     );
-                    const data = (await res.json()) as PhotonResponse;
-                    const p = data.features?.[0]?.properties;
-                    if (p) {
-                        const parts = [
-                            p.housenumber && p.street
-                                ? `${p.housenumber} ${p.street}`
-                                : p.street || p.name,
-                            p.suburb || p.district,
-                            p.city || p.town || p.village,
-                        ].filter(Boolean);
-                        if (parts.length > 0) {
-                            label = `${parts.join(", ")} (GPS Pin)`;
+                    if (res.ok) {
+                        const data = (await res.json()) as PhotonResponse;
+                        const p = data.features?.[0]?.properties;
+                        if (p) {
+                            const parts = [
+                                p.housenumber && p.street
+                                    ? `${p.housenumber} ${p.street}`
+                                    : p.street || p.name,
+                                p.suburb || p.district,
+                                p.city || p.town || p.village,
+                            ].filter(Boolean);
+                            if (parts.length > 0) {
+                                label = `${parts.join(", ")} (GPS Pin)`;
+                            }
                         }
                     }
                 } catch {
@@ -223,7 +262,7 @@ export default function AddressAutocomplete({
     };
 
     return (
-        <div className="space-y-1">
+        <div ref={containerRef} className="space-y-1">
             <div className="relative">
                 <MapPin className={`w-4 h-4 absolute left-3 top-3.5 ${iconColor}`} />
                 <input
@@ -231,6 +270,11 @@ export default function AddressAutocomplete({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onFocus={() => suggestions.length > 0 && setIsOpen(true)}
+                    onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                            setIsOpen(false);
+                        }
+                    }}
                     placeholder={placeholder}
                     autoComplete="off"
                     required

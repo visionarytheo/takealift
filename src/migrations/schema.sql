@@ -1,5 +1,6 @@
 CREATE TYPE user_role AS ENUM ('RIDER', 'DRIVER', 'ADMIN', 'SUPERADMIN');
 CREATE TYPE ride_status AS ENUM ('REQUESTED', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED');
+CREATE TYPE approval_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
 
 CREATE OR REPLACE FUNCTION update_modified_column()
 RETURNS TRIGGER AS $$
@@ -39,6 +40,8 @@ CREATE TABLE users (
   phone TEXT,
   address_id UUID REFERENCES addresses(address_id) ON DELETE SET NULL,
   role user_role DEFAULT 'RIDER',
+  approval_status approval_status NOT NULL DEFAULT 'PENDING',
+  invited_by uuid REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

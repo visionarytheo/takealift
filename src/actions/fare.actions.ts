@@ -2,9 +2,9 @@
 "use server";
 
 import { sql } from "@/lib/db";
-import { estimateTrip } from "@/lib/fare";
-import { extractTownName } from "@/lib/towns";
 import { getErrorMessage } from "@/utils/error-message";
+import { estimateTrip } from "@/utils/fare";
+import { extractTownName } from "@/utils/towns";
 
 interface RouteFareRow {
     origin_town: string;

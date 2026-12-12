@@ -141,8 +141,7 @@ export function AdminUsersPanel({ users }: { users: AdminUserRow[] }) {
                 <div className="space-y-2">
                     {reviewedUsers.map((user) => {
                         const busy = pendingId === user.id;
-                        const isSystemAdmin =
-                            user.role === "ADMIN" || user.role === "SUPERADMIN";
+                        const isSystemAdmin = user.role === "ADMIN" || user.role === "SUPERADMIN";
 
                         return (
                             <div

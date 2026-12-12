@@ -1,7 +1,7 @@
 //src/queries/user.queries.ts
 import { randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
-import type { ApprovalStatus, DbUser } from "@/types/user.types";
+import type { ApprovalStatus, DbUser, UserRole } from "@/types/user.types";
 
 export async function hasSavedPhoneByUserId(userId: string): Promise<boolean> {
     const user = await getUserApprovalById(userId);
@@ -65,13 +65,59 @@ export interface UserApprovalRecord {
     approval_status: ApprovalStatus;
 }
 
+// Append / update in src/queries/user.queries.ts
+export interface UserApprovalRecord {
+    id: string;
+    user_code: string;
+    phone: string | null;
+    approval_status: ApprovalStatus;
+}
+
 export async function getUserApprovalById(userId: string): Promise<UserApprovalRecord | undefined> {
     const result = await sql<UserApprovalRecord[]>`
-    SELECT id, phone, approval_status
+    SELECT id, user_code, phone, approval_status
     FROM users
     WHERE id = ${userId}::uuid
     LIMIT 1
   `;
 
     return result[0];
+}
+
+export interface AdminUserRow {
+    id: string;
+    user_code: string;
+    name: string | null;
+    email: string;
+    phone: string | null;
+    role: UserRole;
+    approval_status: ApprovalStatus;
+    created_at: string;
+    inviter_name: string | null;
+    inviter_user_code: string | null;
+}
+
+export async function listUsersForAdmin(): Promise<AdminUserRow[]> {
+    return await sql<AdminUserRow[]>`
+        SELECT
+            u.id,
+            u.user_code,
+            u.name,
+            u.email,
+            u.phone,
+            u.role,
+            u.approval_status,
+            u.created_at,
+            inv.name AS inviter_name,
+            inv.user_code AS inviter_user_code
+        FROM users u
+        LEFT JOIN users inv ON inv.id = u.invited_by
+        ORDER BY
+            CASE u.approval_status
+                WHEN 'PENDING' THEN 0
+                WHEN 'APPROVED' THEN 1
+                ELSE 2
+            END,
+            u.created_at DESC
+    `;
 }

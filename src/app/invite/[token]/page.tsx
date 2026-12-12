@@ -1,5 +1,5 @@
 // src/app/invite/[token]/page.tsx
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { RedeemInviteCard } from "@/components/RedeemInviteCard";
 import { getInviteByToken } from "@/queries/invite.queries";
 import { getUserApprovalById } from "@/queries/user.queries";
@@ -37,6 +37,11 @@ export default async function InvitePage({ params }: InvitePageProps) {
     const isExpired = new Date(invite.expires_at).getTime() <= Date.now();
     const isUsed = Boolean(invite.used_at);
 
+    // Immediately route signed-in users without a saved phone straight to confirmation
+    if (session?.user?.id && !currentUser?.phone && !isExpired && !isUsed) {
+        redirect(`/dashboard/settings?invite=${encodeURIComponent(invite.token)}`);
+    }
+
     return (
         <main className="container mx-auto flex min-h-[70vh] items-center justify-center px-4 py-10">
             <RedeemInviteCard
@@ -47,6 +52,7 @@ export default async function InvitePage({ params }: InvitePageProps) {
                 hasPhone={Boolean(currentUser?.phone)}
                 isExpired={isExpired}
                 isUsed={isUsed}
+                alreadyApproved={currentUser?.approval_status === "APPROVED"}
             />
         </main>
     );

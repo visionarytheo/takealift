@@ -31,7 +31,9 @@ export async function AvatarServer() {
     const userName = user?.name || "TakeALift User";
     const userEmail = user?.email || "No email provided";
     const userImage = user?.image || undefined;
-    const userRole = user?.role === "DRIVER" ? "DRIVER" : "RIDER";
+    const rawRole = user?.role ?? "RIDER";
+    const isAdmin = rawRole === "ADMIN" || rawRole === "SUPERADMIN";
+    const userRoleLabel = rawRole.toLowerCase();
     const initials = getInitials(userName);
 
     return (
@@ -74,7 +76,7 @@ export async function AvatarServer() {
                                     variant="secondary"
                                     className="text-[10px] px-1.5 py-0 capitalize shrink-0"
                                 >
-                                    {userRole.toLowerCase()}
+                                    {userRoleLabel}
                                 </Badge>
                             </div>
                             <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
@@ -87,6 +89,14 @@ export async function AvatarServer() {
                         <DropdownMenuItem className="cursor-pointer" render={<Link href="/" />}>
                             Dashboard
                         </DropdownMenuItem>
+                        {isAdmin && (
+                            <DropdownMenuItem
+                                className="cursor-pointer font-medium"
+                                render={<Link href="/dashboard/admin" />}
+                            >
+                                Admin Approvals
+                            </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                             className="cursor-pointer"
                             render={<Link href="/dashboard/settings" />}

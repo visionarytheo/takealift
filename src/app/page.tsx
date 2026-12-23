@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApprovalStatusCard } from "@/components/ApprovalStatusCard";
 import { AvatarServer } from "@/components/avatar-server";
-import RideDashboard from "@/components/RideDashboard";
+import RideDashboard from "@/components/ride-dashboard/RideDashboard";
 import TakeALiftLogo from "@/components/TakeALiftLogo";
 import { getRidesForUser } from "@/queries/ride.queries";
 import { getUserApprovalById } from "@/queries/user.queries";
@@ -39,7 +39,7 @@ export default async function HomePage() {
 
             <main className="max-w-md mx-auto px-4 py-2">
                 {dbUser.approval_status === "APPROVED" ? (
-                    <RideDashboard initialRides={initialRides} role={role} />
+                    <RideDashboard initialRides={initialRides} role={role} phone={dbUser.phone}/>
                 ) : (
                     <ApprovalStatusCard
                         status={dbUser.approval_status}

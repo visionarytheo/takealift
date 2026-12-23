@@ -13,9 +13,11 @@ type TransitionStatus = Exclude<RideStatus, "REQUESTED">;
 export default function RideDashboard({
     initialRides,
     role,
+    phone
 }: {
     initialRides: Ride[];
     role: "RIDER" | "DRIVER";
+    phone: string; // Add this parameter
 }) {
     const [rides, setRides] = useState<Ride[]>(initialRides);
     const [, startTransition] = useTransition();
@@ -65,6 +67,7 @@ export default function RideDashboard({
             {role === "RIDER" ? (
                 <RiderView
                     activeTrip={activeRiderTrip}
+                    defaultPhone={phone}
                     onCancelRequest={(rideId) => handleStatusChange(rideId, "CANCELLED")}
                 />
             ) : (

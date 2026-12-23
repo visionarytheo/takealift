@@ -1,127 +1,150 @@
-//src/components/ride-dashboard/rider-view.tsx
+// src/components/ride-dashboard/rider-view.tsx
 "use client";
 
-import { Navigation, Phone } from "lucide-react";
-import { useActionState, useEffect, useState } from "react";
-import { calculateDatabaseFare } from "@/actions/fare.actions";
+import { Navigation } from "lucide-react";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { requestRide } from "@/actions/ride.actions";
 import AddressAutocomplete, { type PlaceResult } from "@/components/AddressAutocomplete";
-import { Badge } from "@/components/ui/badge";
+import { CustomInput, CustomSelect, DatePicker } from "@/components/custom-input";
+import { ActiveTripCard } from "@/components/ride-dashboard/active-trip-card";
+import { FareSummaryRow } from "@/components/ride-dashboard/fare-summary-row";
+import { useFareCalculation } from "@/components/ride-dashboard/use-fare-calculation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
 import type { Ride } from "@/types/ride.types";
 
 interface RiderViewProps {
     activeTrip?: Ride;
+    defaultPhone?: string;
     onCancelRequest: (rideId: string) => void;
 }
 
-export function RiderView({ activeTrip, onCancelRequest }: RiderViewProps) {
-    const [state, formAction, isPending] = useActionState(requestRide, null);
+interface RideRequestFormValues {
+    rider_phone: string;
+    seats: string;
+    departure_date?: Date;
+    departure_time: string;
+    fare: string;
+}
 
+const SEAT_OPTIONS = [
+    { label: "1 Seat", value: "1" },
+    { label: "2 Seats", value: "2" },
+    { label: "3 Seats", value: "3" },
+    { label: "4 Seats (Full Car)", value: "4" },
+];
+
+function buildRideFormData(
+    values: RideRequestFormValues,
+    pickup: PlaceResult,
+    dropoff: PlaceResult,
+): FormData {
+    const d = values.departure_date as Date;
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const time = values.departure_time || "08:00";
+
+    const formData = new FormData();
+    formData.set("pickup", pickup.label);
+    formData.set("pickup_lat", String(pickup.lat));
+    formData.set("pickup_lng", String(pickup.lng));
+    formData.set("dropoff", dropoff.label);
+    formData.set("dropoff_lat", String(dropoff.lat));
+    formData.set("dropoff_lng", String(dropoff.lng));
+    formData.set("rider_phone", values.rider_phone);
+    formData.set("seats", values.seats);
+    formData.set("departure_time", `${yyyy}-${mm}-${dd}T${time}`);
+    formData.set("fare", values.fare);
+    return formData;
+}
+
+export function RiderView({ activeTrip, defaultPhone, onCancelRequest }: RiderViewProps) {
+    const [isPending, startTransition] = useTransition();
     const [pickup, setPickup] = useState<PlaceResult | null>(null);
     const [dropoff, setDropoff] = useState<PlaceResult | null>(null);
-    const [seats, setSeats] = useState(1);
-    const [fare, setFare] = useState("");
-    const [routeLabel, setRouteLabel] = useState<string | null>(null);
-    const [calculatingFare, setCalculatingFare] = useState(false);
+
+    const { control, handleSubmit, setValue } = useForm<RideRequestFormValues>({
+        defaultValues: {
+            rider_phone: defaultPhone,
+            seats: "1",
+            departure_date: undefined,
+            departure_time: "08:00",
+            fare: "",
+        },
+    });
+
+    const watchedSeats = useWatch({ control, name: "seats" });
+    const watchedFare = useWatch({ control, name: "fare" });
+    const seats = Number(watchedSeats || 1);
 
     useEffect(() => {
-        if (state?.error) {
-            toast.add({
-                title: "Could not request ride",
-                description: state.error,
-                type: "error",
-            });
-        } else if (state?.success) {
-            toast.add({
-                title: "Ride requested",
-                description: state.success,
-                type: "success",
-            });
-        }
-    }, [state]);
+        if (defaultPhone) setValue("rider_phone", defaultPhone);
+    }, [defaultPhone, setValue]);
 
-    useEffect(() => {
-        if (!pickup || !dropoff) return;
-        let cancelled = false;
-        setCalculatingFare(true);
+    const handleFareCalculated = useCallback(
+        (nextFare: string) => setValue("fare", nextFare),
+        [setValue],
+    );
 
-        calculateDatabaseFare({
-            pickupLabel: pickup.label,
-            pickupLat: pickup.lat,
-            pickupLng: pickup.lng,
-            dropoffLabel: dropoff.label,
-            dropoffLat: dropoff.lat,
-            dropoffLng: dropoff.lng,
-            seats,
-        })
-            .then((res) => {
-                if (cancelled) return;
-                setRouteLabel(`${res.routeLabel} (R${res.pricePerSeat}/seat)`);
-                setFare(res.fare ?? (25 * seats).toFixed(2));
-            })
-            .catch((err) => {
-                console.error("calculateDatabaseFare failed:", err);
-                if (cancelled) return;
-                setRouteLabel("Estimated Rate");
-                setFare((25 * seats).toFixed(2));
-            })
-            .finally(() => {
-                if (!cancelled) setCalculatingFare(false);
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [pickup, dropoff, seats]);
+    const { routeLabel, calculatingFare } = useFareCalculation({
+        pickup,
+        dropoff,
+        seats,
+        onFareCalculated: handleFareCalculated,
+    });
 
     if (activeTrip) {
-        return (
-            <Card className="rounded-2xl">
-                <CardContent className="p-5 space-y-4">
-                    <div className="flex justify-between items-center">
-                        <Badge variant="secondary" className="uppercase tracking-wider">
-                            {activeTrip.status.replace("_", " ")} • {activeTrip.seats || 1}{" "}
-                            {(activeTrip.seats || 1) === 1 ? "Seat" : "Seats"}
-                        </Badge>
-                        <span className="font-bold text-lg">R {activeTrip.fare}</span>
-                    </div>
-
-                    <div className="text-sm space-y-1">
-                        <p>
-                            <span className="opacity-70">From: </span>
-                            <span className="font-medium">{activeTrip.pickup_address}</span>
-                        </p>
-                        <p>
-                            <span className="opacity-70">To: </span>
-                            <span className="font-medium">{activeTrip.dropoff_address}</span>
-                        </p>
-                        {activeTrip.rider_phone && (
-                            <p>
-                                <span className="opacity-70">Contact: </span>
-                                <span className="font-medium">{activeTrip.rider_phone}</span>
-                            </p>
-                        )}
-                    </div>
-
-                    {activeTrip.status === "REQUESTED" && (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => onCancelRequest(activeTrip.ride_id)}
-                            className="w-full rounded-xl"
-                        >
-                            Cancel Request
-                        </Button>
-                    )}
-                </CardContent>
-            </Card>
-        );
+        return <ActiveTripCard trip={activeTrip} onCancelRequest={onCancelRequest} />;
     }
+
+    const numericFare = Number(watchedFare);
+    const canSubmit =
+        !isPending &&
+        !calculatingFare &&
+        Boolean(pickup) &&
+        Boolean(dropoff) &&
+        Number.isFinite(numericFare) &&
+        numericFare > 0;
+
+    const onSubmit = (values: RideRequestFormValues) => {
+        if (!pickup || !dropoff) {
+            toast.add({
+                title: "Missing location",
+                description: "Please select both a pickup and drop-off address.",
+                type: "error",
+            });
+            return;
+        }
+        if (!values.departure_date) {
+            toast.add({
+                title: "Missing departure date",
+                description: "Please pick a departure date.",
+                type: "error",
+            });
+            return;
+        }
+        if (!Number.isFinite(Number(values.fare)) || Number(values.fare) <= 0) {
+            toast.add({
+                title: "Invalid fare",
+                description: "Wait for the route fare to calculate or enter a valid amount.",
+                type: "error",
+            });
+            return;
+        }
+
+        const formData = buildRideFormData(values, pickup, dropoff);
+        startTransition(async () => {
+            const res = await requestRide(null, formData);
+            toast.add({
+                title: res?.error ? "Could not request ride" : "Ride requested",
+                description: res?.error ?? res?.success ?? "",
+                type: res?.error ? "error" : "success",
+            });
+        });
+    };
 
     return (
         <Card className="rounded-2xl">
@@ -131,7 +154,7 @@ export function RiderView({ activeTrip, onCancelRequest }: RiderViewProps) {
                 </CardTitle>
             </CardHeader>
             <CardContent>
-                <form action={formAction} className="space-y-4">
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                     <div className="space-y-3">
                         <AddressAutocomplete
                             name="pickup"
@@ -141,9 +164,6 @@ export function RiderView({ activeTrip, onCancelRequest }: RiderViewProps) {
                             allowCurrentLocation
                             onSelect={setPickup}
                         />
-                        <input type="hidden" name="pickup_lat" value={pickup?.lat ?? ""} />
-                        <input type="hidden" name="pickup_lng" value={pickup?.lng ?? ""} />
-
                         <AddressAutocomplete
                             name="dropoff"
                             value={dropoff?.label}
@@ -151,80 +171,45 @@ export function RiderView({ activeTrip, onCancelRequest }: RiderViewProps) {
                             iconColor=""
                             onSelect={setDropoff}
                         />
-                        <input type="hidden" name="dropoff_lat" value={dropoff?.lat ?? ""} />
-                        <input type="hidden" name="dropoff_lng" value={dropoff?.lng ?? ""} />
-
-                        <div className="relative">
-                            <Phone className="w-4 h-4 absolute left-3 top-3 opacity-50" />
-                            <Input
-                                name="rider_phone"
-                                type="tel"
-                                inputMode="tel"
-                                placeholder="Cell phone number (e.g. 072 123 4567)"
-                                required
-                                className="pl-9 rounded-xl"
+                        <CustomInput
+                            control={control}
+                            name="rider_phone"
+                            label="Cell Phone Number"
+                            type="tel"
+                            placeholder="e.g. 072 123 4567"
+                        />
+                        <CustomSelect
+                            control={control}
+                            name="seats"
+                            label="Seats Needed"
+                            placeholder="Select seats"
+                            options={SEAT_OPTIONS}
+                        />
+                        <div className="grid grid-cols-2 gap-3">
+                            <DatePicker
+                                control={control}
+                                name="departure_date"
+                                label="Departure Date"
+                                placeholder="Pick a date"
+                                fromYear={2026}
+                                toYear={2028}
+                            />
+                            <CustomInput
+                                control={control}
+                                name="departure_time"
+                                label="Time"
+                                type="time"
+                                placeholder="08:00"
                             />
                         </div>
-
-                        <div className="space-y-2">
-                            <div className="border rounded-xl px-3 py-2">
-                                <Label htmlFor="seats" className="text-[11px] opacity-70">
-                                    Seats Needed
-                                </Label>
-                                <select
-                                    id="seats"
-                                    name="seats"
-                                    value={seats}
-                                    onChange={(e) => setSeats(Number(e.target.value))}
-                                    className="w-full text-sm font-semibold bg-transparent focus:outline-none mt-0.5"
-                                >
-                                    <option value={1}>1 Seat</option>
-                                    <option value={2}>2 Seats</option>
-                                    <option value={3}>3 Seats</option>
-                                    <option value={4}>4 Seats (Full Car)</option>
-                                </select>
-                            </div>
-
-                            <div className="border rounded-xl px-3 py-2">
-                                <Label htmlFor="departure_time" className="text-[11px] opacity-70">
-                                    Departure Date & Time
-                                </Label>
-                                <input
-                                    id="departure_time"
-                                    name="departure_time"
-                                    type="datetime-local"
-                                    className="w-full max-w-full text-sm font-medium bg-transparent focus:outline-none mt-0.5"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl border text-sm">
-                            <span className="text-xs font-medium opacity-75">
-                                {calculatingFare
-                                    ? "Checking route fare..."
-                                    : routeLabel || "Total Fare (ZAR)"}
-                            </span>
-                            <div className="flex items-center gap-1 font-bold">
-                                <span>R</span>
-                                <input
-                                    name="fare"
-                                    type="number"
-                                    step="0.01"
-                                    value={fare}
-                                    onChange={(e) => setFare(e.target.value)}
-                                    placeholder="0.00"
-                                    required
-                                    className="w-20 text-right bg-transparent focus:outline-none"
-                                />
-                            </div>
-                        </div>
+                        <FareSummaryRow
+                            calculatingFare={calculatingFare}
+                            routeLabel={routeLabel}
+                            fare={watchedFare}
+                            onFareChange={(val) => setValue("fare", val)}
+                        />
                     </div>
-
-                    <Button
-                        type="submit"
-                        disabled={isPending || calculatingFare}
-                        className="w-full rounded-xl"
-                    >
+                    <Button type="submit" disabled={!canSubmit} className="w-full rounded-xl">
                         {isPending
                             ? "Requesting..."
                             : `Confirm Ride (${seats} ${seats === 1 ? "Seat" : "Seats"})`}

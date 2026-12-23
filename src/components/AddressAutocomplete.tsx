@@ -10,32 +10,36 @@ export type PlaceResult = {
     lng: number;
 };
 
-type PhotonProperties = {
+type GeoapifyFeatureProperties = {
+    formatted?: string;
+    address_line1?: string;
+    address_line2?: string;
     housenumber?: string;
     street?: string;
-    name?: string;
     suburb?: string;
     district?: string;
     city?: string;
     town?: string;
     village?: string;
     state?: string;
+    lat?: number;
+    lon?: number;
 };
 
-type PhotonFeature = {
-    properties?: PhotonProperties;
+type GeoapifyFeature = {
+    properties?: GeoapifyFeatureProperties;
     geometry?: {
         coordinates?: [number, number];
     };
 };
 
-type PhotonResponse = {
-    features?: PhotonFeature[];
+type GeoapifyResponse = {
+    features?: GeoapifyFeature[];
 };
 
-const SA_BBOX = "16.45,-34.84,32.89,-22.12";
 const BETHLEHEM_LAT = -28.2308;
 const BETHLEHEM_LON = 28.3071;
+const GEOAPIFY_API_KEY = process.env.NEXT_PUBLIC_GEOAPIFY_API_KEY ?? "";
 
 export default function AddressAutocomplete({
     name,
@@ -57,6 +61,7 @@ export default function AddressAutocomplete({
     const [isOpen, setIsOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [locating, setLocating] = useState(false);
+    const [lookupError, setLookupError] = useState<string | null>(null);
     const [geoError, setGeoError] = useState<string | null>(null);
     const skipNextFetch = useRef(false);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -94,90 +99,70 @@ export default function AddressAutocomplete({
         if (trimmed.length < 3) {
             setSuggestions([]);
             setIsOpen(false);
+            setLookupError(null);
+            return;
+        }
+
+        if (!GEOAPIFY_API_KEY) {
+            setSuggestions([]);
+            setIsOpen(false);
+            setLookupError("Address lookup unavailable (missing API key).");
             return;
         }
 
         const controller = new AbortController();
         const timer = setTimeout(async () => {
             setLoading(true);
+            setLookupError(null);
+
             try {
                 const params = new URLSearchParams({
-                    q: trimmed,
+                    text: trimmed,
                     limit: "6",
                     lang: "en",
-                    lat: String(BETHLEHEM_LAT),
-                    lon: String(BETHLEHEM_LON),
-                    bbox: SA_BBOX,
+                    filter: "countrycode:za",
+                    bias: `proximity:${BETHLEHEM_LON},${BETHLEHEM_LAT}`,
+                    apiKey: GEOAPIFY_API_KEY,
                 });
 
-                const res = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
-                    signal: controller.signal,
-                });
+                const res = await fetch(
+                    `https://api.geoapify.com/v1/geocode/autocomplete?${params.toString()}`,
+                    { signal: controller.signal },
+                );
 
                 if (!res.ok) {
                     setSuggestions([]);
                     setIsOpen(false);
+                    setLookupError("Address lookup unavailable right now. Please try again.");
                     return;
                 }
 
-                const data = (await res.json()) as PhotonResponse;
-
-                const typedNumberMatch = trimmed.match(/^(\d+[A-Za-z/-]*)\s+/);
-                const typedNumber = typedNumberMatch ? typedNumberMatch[1] : null;
-
-                const commaParts = trimmed
-                    .split(",")
-                    .slice(1)
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-
+                const data = (await res.json()) as GeoapifyResponse;
                 const seenLabels = new Set<string>();
                 const results: PlaceResult[] = [];
 
                 for (const feature of data.features ?? []) {
+                    const p = feature.properties;
                     const coords = feature.geometry?.coordinates;
-                    if (!coords || coords.length < 2) {
+                    const lng = coords?.[0] ?? p?.lon;
+                    const lat = coords?.[1] ?? p?.lat;
+
+                    if (typeof lat !== "number" || typeof lng !== "number") {
                         continue;
                     }
 
-                    const p = feature.properties ?? {};
-                    const houseNo = p.housenumber || typedNumber;
+                    const label =
+                        p?.formatted?.trim() ||
+                        [p?.address_line1, p?.address_line2]
+                            .filter((part): part is string => Boolean(part))
+                            .join(", ");
 
-                    const primaryLine = p.street || p.name || "";
-                    const firstSegment =
-                        houseNo && primaryLine && !primaryLine.startsWith(houseNo)
-                            ? `${houseNo} ${primaryLine}`
-                            : primaryLine;
-
-                    const baseParts = [
-                        firstSegment,
-                        p.street && p.name && p.name !== p.street ? p.name : null,
-                        p.suburb || p.district,
-                        p.city || p.town || p.village,
-                        p.state,
-                    ]
-                        .filter((part): part is string => Boolean(part))
-                        .filter((v, i, arr) => arr.indexOf(v) === i);
-
-                    const joinedLower = baseParts.join(" ").toLowerCase();
-                    for (const extra of commaParts) {
-                        if (!joinedLower.includes(extra.toLowerCase())) {
-                            const capitalized = extra.replace(/\b\w/g, (c) => c.toUpperCase());
-                            baseParts.splice(1, 0, capitalized);
-                        }
-                    }
-
-                    const label = baseParts.join(", ");
                     if (!label || seenLabels.has(label.toLowerCase())) {
                         continue;
                     }
 
                     seenLabels.add(label.toLowerCase());
-                    results.push({
-                        label,
-                        lng: coords[0],
-                        lat: coords[1],
-                    });
+                    results.push({ label, lat, lng });
                 }
 
                 setSuggestions(results);
@@ -185,6 +170,8 @@ export default function AddressAutocomplete({
             } catch (err: unknown) {
                 if (!(err instanceof DOMException && err.name === "AbortError")) {
                     setSuggestions([]);
+                    setIsOpen(false);
+                    setLookupError("Could not reach address lookup service.");
                 }
             } finally {
                 setLoading(false);
@@ -201,6 +188,7 @@ export default function AddressAutocomplete({
         skipNextFetch.current = true;
         setQuery(place.label);
         setIsOpen(false);
+        setLookupError(null);
         setGeoError(null);
         onSelect(place);
     };
@@ -220,28 +208,40 @@ export default function AddressAutocomplete({
                 const lng = Number(pos.coords.longitude.toFixed(6));
 
                 let label = `Pinned Location (${lat}, ${lng})`;
-                try {
-                    const res = await fetch(
-                        `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`,
-                    );
-                    if (res.ok) {
-                        const data = (await res.json()) as PhotonResponse;
-                        const p = data.features?.[0]?.properties;
-                        if (p) {
-                            const parts = [
-                                p.housenumber && p.street
-                                    ? `${p.housenumber} ${p.street}`
-                                    : p.street || p.name,
-                                p.suburb || p.district,
-                                p.city || p.town || p.village,
-                            ].filter(Boolean);
-                            if (parts.length > 0) {
-                                label = `${parts.join(", ")} (GPS Pin)`;
+
+                if (GEOAPIFY_API_KEY) {
+                    try {
+                        const params = new URLSearchParams({
+                            lat: String(lat),
+                            lon: String(lng),
+                            lang: "en",
+                            apiKey: GEOAPIFY_API_KEY,
+                        });
+                        const res = await fetch(
+                            `https://api.geoapify.com/v1/geocode/reverse?${params.toString()}`,
+                        );
+                        if (res.ok) {
+                            const data = (await res.json()) as GeoapifyResponse;
+                            const p = data.features?.[0]?.properties;
+                            const formatted = p?.formatted?.trim();
+                            if (formatted) {
+                                label = `${formatted} (GPS Pin)`;
+                            } else if (p) {
+                                const parts = [
+                                    p.housenumber && p.street
+                                        ? `${p.housenumber} ${p.street}`
+                                        : p.street || p.address_line1,
+                                    p.suburb || p.district,
+                                    p.city || p.town || p.village,
+                                ].filter(Boolean);
+                                if (parts.length > 0) {
+                                    label = `${parts.join(", ")} (GPS Pin)`;
+                                }
                             }
                         }
+                    } catch {
+                        // Keep raw GPS coordinates label if reverse geocoding fails
                     }
-                } catch {
-                    // Keep raw GPS coordinates label if reverse geocoding fails
                 }
 
                 setLocating(false);
@@ -330,6 +330,7 @@ export default function AddressAutocomplete({
                 </button>
             )}
 
+            {lookupError && <p className="text-xs text-amber-600 px-1">{lookupError}</p>}
             {geoError && <p className="text-xs text-amber-600 px-1">{geoError}</p>}
         </div>
     );

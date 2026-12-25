@@ -41,7 +41,7 @@ CREATE TABLE users (
   address_id UUID REFERENCES addresses(address_id) ON DELETE SET NULL,
   role user_role DEFAULT 'RIDER',
   approval_status approval_status NOT NULL DEFAULT 'PENDING',
-  invited_by uuid REFERENCES users(id),
+  invited_by UUID REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 
 CREATE TABLE accounts (
-  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   type TEXT NOT NULL,
   provider TEXT NOT NULL,
@@ -77,14 +77,14 @@ CREATE TABLE accounts (
 );
 
 CREATE TABLE sessions (
-  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "sessionToken" TEXT UNIQUE NOT NULL,
   "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE rides (
-  ride_id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  ride_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   rider_id UUID NOT NULL REFERENCES users(id),
   driver_id UUID REFERENCES users(id),
   rider_phone TEXT,
